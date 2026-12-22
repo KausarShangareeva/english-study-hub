@@ -20,7 +20,7 @@
 
 <br />
 
-🌐 **Live demo →** [Open the study hub](https://kausarshangareeva.github.io/English-Grammar-in-Use-and-New-Levels-4/)
+🌐 **Live demo →** [Open the study hub](https://english-grammar-for-kausyar.netlify.app/)
 
 <br />
 
@@ -55,7 +55,7 @@
 ## 📁 Project Structure
 
 ```
-English-Grammar-in-Use-and-New-Levels-4/
+english-study-hub/
 ├── index.html         # The study hub
 ├── trainer.html       # New Levels 4 trainer
 ├── oshima.html        # Essay writing practice
@@ -72,8 +72,8 @@ English-Grammar-in-Use-and-New-Levels-4/
 **1. Clone the repository**
 
 ```bash
-git clone https://github.com/KausarShangareeva/English-Grammar-in-Use-and-New-Levels-4.git
-cd English-Grammar-in-Use-and-New-Levels-4
+git clone https://github.com/KausarShangareeva/english-study-hub.git
+cd english-study-hub
 ```
 
 **2. Open it**
