@@ -1350,6 +1350,7 @@ html[data-theme="dark"] .bank i{background:rgba(0,0,0,.25)}
 .eblegend{display:flex;flex-wrap:wrap;gap:8px}
 .eblegend span{display:flex;align-items:center;gap:7px;background:var(--bg);border-radius:999px;padding:6px 12px;
   font-family:var(--ui);font-size:12.5px;font-weight:800;color:var(--ink)}
+.eblang{font-weight:800}
 .eblegend i{width:11px;height:11px;border-radius:50%;display:block}
 .ebbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .ebbar input{flex:1;min-width:200px;border:1.5px solid var(--line2);border-radius:13px;padding:10px 14px;font-family:var(--ui);
@@ -2677,13 +2678,14 @@ html[data-theme="dark"] .sukv{background:rgba(224,57,43,.12)}
     <section id="ebView" class="view">
       <div class="ebhead">
         <div class="ebring" id="ebRing"></div>
-        <div class="ebsum"><h2>English books</h2>
+        <div class="ebsum"><h2>My books</h2>
           <p id="ebSub"></p>
           <div class="eblegend" id="ebLegend"></div></div>
       </div>
       <div class="ebmsg" id="ebMsg"></div>
       <div class="ebbar"><div class="ebchips" id="ebChips"></div>
         <input id="ebSearch" placeholder="search a title or an author"></div>
+      <div class="ebchips ebsmall" id="ebLang"></div>
       <div class="ebchips ebsmall" id="ebLv"></div>
       <div class="ebadd" id="ebAdd"></div>
       <div id="ebList"></div>
@@ -3243,7 +3245,7 @@ const NAV = [
   { id:'sites', icon:'\uD83D\uDCBB', label:'Sites' },
   { id:'su', icon:'\uD83C\uDFDB\uFE0F', label:'Stockholm University' },
   { id:'math', icon:'\uD83D\uDCD0', label:'Mathematics' },
-  { id:'enbooks', icon:'\uD83D\uDCDA', label:'English books' },
+  { id:'enbooks', icon:'\uD83D\uDCDA', label:'Books' },
   { id:'poems', icon:'\uD83C\uDFB5', label:'Songs & poems' },
   { id:'people', icon:'\u2728',          label:'People'   },
   { id:'awards', icon:'\uD83C\uDFC5',        label:'IT goals'  }
@@ -5261,7 +5263,12 @@ const EB_GENRE = { dystopia:'🌆 dystopia', fantasy:'🧚 fantasy', romance:'�
 const EB_LVE = { A1:'⚪', A2:'🟢', B1:'🟩', 'B1+':'🟨', B2:'🟧', 'B2+':'🟥', C1:'🟪', C2:'⬛' };
 const ebLvl = l => (EB_LVE[l] ? EB_LVE[l] + ' ' : '') + l;
 const EB_LEVELS = ['A1','A2','B1','B1+','B2','B2+','C1','C2'];
-let ebFilter = 'all', ebLv = 'all', ebQ = '';
+let ebFilter = 'all', ebLv = 'all', ebQ = '', ebLang = 'all';
+/* one shelf for every language: a book with no language yet is an English one */
+const EB_LANG = { en:'\uD83C\uDDEC\uD83C\uDDE7 English', sv:'\uD83C\uDDF8\uD83C\uDDEA Svenska', ru:'\uD83C\uDDF7\uD83C\uDDFA \u0420\u0443\u0441\u0441\u043a\u0438\u0439' };
+const EB_LANGC = { en:'var(--sea)', sv:'#C9A227', ru:'#C2343D' };
+const ebLangOf = b => b.lang || 'en';
+const ebLangSel = (attr, cur) => '<label>Language<select ' + attr + '>' + Object.keys(EB_LANG).map(k => '<option value="' + k + '"' + ((cur || 'en') === k ? ' selected' : '') + '>' + EB_LANG[k] + '</option>').join('') + '</select></label>';
 function ebMsg(html){
   const m = $('#ebMsg'); if (!m) return;
   m.className = 'ebmsg'; m.innerHTML = html;
@@ -5420,6 +5427,7 @@ function ebAddForm(){
       '<div class="ebrow"><label>Pages *<input id="ebfP" type="number" min="1" placeholder="300"></label>' +
       '<label>Level<select id="ebfL"><option value="">\u2014</option>' + EB_LEVELS.map(l => '<option value="' + l + '">' + ebLvl(l) + '</option>').join('') + '</select></label>' +
       '<label>Genre<select id="ebfG"><option value="">\u2014</option>' + Object.keys(EB_GENRE).map(g => '<option value="' + g + '">' + EB_GENRE[g] + '</option>').join('') + '</select></label>' +
+      ebLangSel('id="ebfLang"', ebLang === 'all' ? 'en' : ebLang) +
       '<label>Place in the list<input id="ebfN" type="number" min="1" max="' + (EB.length + 1) + '" value="' + (EB.length + 1) + '"></label></div>' +
       '<div class="addrow"><button id="ebfSave">Add the book</button><button id="ebfCancel">Cancel</button></div></div>' : '');
   $('#ebAddBtn').onclick = () => { ebAddOpen = !ebAddOpen; ebAddForm(); if (ebAddOpen) $('#ebfT').focus(); };
@@ -5429,7 +5437,7 @@ function ebAddForm(){
     const t = $('#ebfT').value.trim(), p = parseInt($('#ebfP').value, 10);
     if (!t || !(p > 0)) { ebMsg('\u26a0\ufe0f A title and the number of pages are needed.', true); return; }
     const pos = Math.max(1, Math.min(EB.length + 1, parseInt($('#ebfN').value, 10) || EB.length + 1));
-    const b = { id: 'my' + Date.now(), t: t, ru: '', a: $('#ebfA').value.trim(), p: p, l: $('#ebfL').value, g: $('#ebfG').value, s: 'plan', d: '' };
+    const b = { id: 'my' + Date.now(), t: t, ru: '', a: $('#ebfA').value.trim(), p: p, l: $('#ebfL').value, g: $('#ebfG').value, lang: $('#ebfLang').value, s: 'plan', d: '' };
     EB.splice(pos - 1, 0, b); ebAddOpen = false; ebSave(); ebAddForm(); paintEB();
     ebMsg('\u2705 Added <b>' + gEsc(b.t) + '</b> as number ' + pos + '.');
   };
@@ -5443,15 +5451,22 @@ function paintEB(){
   let off = 0;
   const seg = (v, col) => { const len = v / total * C; const s = '<circle cx="85" cy="85" r="70" fill="none" stroke="' + col +
     '" stroke-width="18" stroke-dasharray="' + len + ' ' + (C - len) + '" stroke-dashoffset="' + (-off) + '"/>'; off += len; return s; };
+  /* the ring counts every book read, whatever the language; each language has its own colour */
+  const rl = { en:0, sv:0, ru:0 }; EB.forEach(b => { if (b.s === 'read') rl[ebLangOf(b)]++; });
+  const totalRead = n.read || 1; off = 0;
+  const segR = (v, col) => { const len = v / totalRead * C; const s2 = '<circle cx="85" cy="85" r="70" fill="none" stroke="' + col +
+    '" stroke-width="18" stroke-dasharray="' + len + ' ' + (C - len) + '" stroke-dashoffset="' + (-off) + '"/>'; off += len; return s2; };
   $('#ebRing').innerHTML = '<svg viewBox="0 0 170 170"><circle cx="85" cy="85" r="70" fill="none" stroke="var(--line)" stroke-width="18"/>' +
-    seg(n.read, 'var(--sage)') + seg(n.reading, 'var(--sea)') + '</svg>' +
-    '<div class="c"><b>' + n.read + '</b><span>of ' + EB.length + ' read</span></div>';
+    segR(rl.en, EB_LANGC.en) + segR(rl.sv, EB_LANGC.sv) + segR(rl.ru, EB_LANGC.ru) + '</svg>' +
+    '<div class="c"><b>' + n.read + '</b><span>' + (n.read === 1 ? 'book' : 'books') + ' read</span></div>';
   $('#ebSub').innerHTML = '<b>' + n.read + (n.read === 1 ? ' book' : ' books') + '</b> and <b>' + pages.toLocaleString('en-GB') + '</b> pages read so far. ' +
     (n.reading ? 'Reading now: <b>' + EB.filter(b => b.s === 'reading').map(b => gEsc(b.t)).join(', ') + '</b>.' : '');
-  $('#ebLegend').innerHTML =
-    '<span><i style="background:var(--sage)"></i>' + n.read + ' read</span>' +
-    '<span><i style="background:var(--sea)"></i>' + n.reading + ' reading</span>' +
-    '<span><i style="background:var(--line2)"></i>' + n.plan + ' want to read</span>';
+  $('#ebLegend').innerHTML = Object.keys(EB_LANG).map(k =>
+    '<span><i style="background:' + EB_LANGC[k] + '"></i>' + EB_LANG[k] + ' \u00b7 <b>' + rl[k] + '</b> read</span>').join('') +
+    '<span><i style="background:var(--line2)"></i>' + n.reading + ' reading \u00b7 ' + n.plan + ' want to read</span>';
+  const nl = k => EB.filter(b => ebLangOf(b) === k).length;
+  $('#ebLang').innerHTML = ['all'].concat(Object.keys(EB_LANG)).map(k => '<button data-eblang="' + k + '"' + (ebLang === k ? ' class="on"' : '') + '>' +
+    (k === 'all' ? 'every language \u00b7 ' + EB.length : EB_LANG[k] + ' \u00b7 ' + nl(k)) + '</button>').join('');
   $('#ebChips').innerHTML = [['all','All \u00b7 ' + EB.length],['reading','\uD83D\uDCD6 Reading \u00b7 ' + n.reading],
     ['read','\u2705 Read \u00b7 ' + n.read],['plan','\uD83D\uDDD3\uFE0F Want to read \u00b7 ' + n.plan]]
     .map(([k, l]) => '<button data-ebf="' + k + '"' + (ebFilter === k ? ' class="on"' : '') + '>' + l + '</button>').join('');
@@ -5459,7 +5474,7 @@ function paintEB(){
   $('#ebLv').innerHTML = ['all'].concat(lvs).map(l => '<button data-ebl="' + l + '"' + (ebLv === l ? ' class="on"' : '') + '>' +
     (l === 'all' ? 'every level' : ebLvl(l)) + '</button>').join('');
   const q = ebQ.toLowerCase();
-  const list = EB.filter(b => (ebFilter === 'all' || b.s === ebFilter) && (ebLv === 'all' || b.l === ebLv) &&
+  const list = EB.filter(b => (ebFilter === 'all' || b.s === ebFilter) && (ebLv === 'all' || b.l === ebLv) && (ebLang === 'all' || ebLangOf(b) === ebLang) &&
     (!q || (b.t + ' ' + b.a + ' ' + b.ru).toLowerCase().indexOf(q) >= 0));
   $('#ebList').innerHTML = '<div class="ebcount">' + list.length + (list.length === 1 ? ' book' : ' books') +
       ' \u00b7 the number is the place in the list \u2014 type a new one, or use the arrows, to move a book</div>' +
@@ -5469,7 +5484,7 @@ function paintEB(){
         '<div class="bd ebform"><input data-ebe="t" value="' + gEsc(b.t) + '" placeholder="Title *"><input data-ebe="a" value="' + gEsc(b.a || '') + '" placeholder="Author">' +
         '<div class="ebrow"><label>Pages<input data-ebe="p" type="number" min="1" value="' + (b.p || '') + '"></label>' +
         '<label>Level<select data-ebe="l"><option value="">\u2014</option>' + EB_LEVELS.map(l => '<option value="' + l + '"' + (b.l === l ? ' selected' : '') + '>' + ebLvl(l) + '</option>').join('') + '</select></label>' +
-        '<label>Genre<select data-ebe="g"><option value="">\u2014</option>' + Object.keys(EB_GENRE).map(g => '<option value="' + g + '"' + (b.g === g ? ' selected' : '') + '>' + EB_GENRE[g] + '</option>').join('') + '</select></label></div>' +
+        '<label>Genre<select data-ebe="g"><option value="">\u2014</option>' + Object.keys(EB_GENRE).map(g => '<option value="' + g + '"' + (b.g === g ? ' selected' : '') + '>' + EB_GENRE[g] + '</option>').join('') + '</select></label>' + ebLangSel('data-ebe="lang"', b.lang) + '</div>' +
         '<div class="addrow"><button data-ebsave="' + b.id + '">Save</button><button data-ebcancel="1">Cancel</button></div></div></div>';
       if (ebDelId === b.id) return '<div class="ebook ' + b.s + ' deleting">' + act + ebCover(b) +
         '<div class="bd"><b>Delete \u201c' + gEsc(b.t) + '\u201d?</b><div class="m">It disappears from the list and from the ring.</div>' +
@@ -5482,7 +5497,7 @@ function paintEB(){
         '<div class="m">' + (b.a ? '<span>' + gEsc(b.a) + '</span>' : '') + (b.l ? '<span class="lv ' + gEsc(b.l) + '">' + gEsc(ebLvl(b.l)) + '</span>' : '') +
         '<label class="ebpg" title="pages differ between editions \u2014 change it to yours"><input type="number" min="1" value="' + (b.p || '') +
           '" data-ebpg="' + b.id + '"> pages</label>' +
-        (b.g ? '<span>' + gEsc(EB_GENRE[b.g] || b.g) + '</span>' : '') + '</div>' +
+        (b.g ? '<span>' + gEsc(EB_GENRE[b.g] || b.g) + '</span>' : '') + '<span class="eblang">' + EB_LANG[ebLangOf(b)] + '</span></div>' +
         (b.s === 'read' ? '<label class="ebdone">\u2705 read on <input type="date" value="' + gEsc(b.d || '') + '" data-ebdt="' + b.id + '"></label>' : '') +
         (b.s === 'reading' ? '<div class="ebnow">' + ebStatus(b) +
           '<div class="ebsetb">' +
@@ -5496,6 +5511,7 @@ function paintEB(){
   const byId = id => EB.find(x => x.id === id);
   document.querySelectorAll('#ebChips [data-ebf]').forEach(x => x.onclick = () => { ebFilter = x.dataset.ebf; paintEB(); });
   document.querySelectorAll('#ebLv [data-ebl]').forEach(x => x.onclick = () => { ebLv = x.dataset.ebl; paintEB(); });
+  document.querySelectorAll('#ebLang [data-eblang]').forEach(x => x.onclick = () => { ebLang = x.dataset.eblang; paintEB(); });
   document.querySelectorAll('#ebList [data-ebs]').forEach(x => x.onclick = () => ebSet(x.dataset.eb, x.dataset.ebs));
   document.querySelectorAll('#ebList [data-ebed]').forEach(x => x.onclick = () => { ebEditId = ebEditId === x.dataset.ebed ? null : x.dataset.ebed; ebDelId = null; paintEB(); });
   document.querySelectorAll('#ebList [data-ebx]').forEach(x => x.onclick = () => { ebDelId = ebDelId === x.dataset.ebx ? null : x.dataset.ebx; ebEditId = null; paintEB(); });
@@ -5510,7 +5526,7 @@ function paintEB(){
     const b = byId(x.dataset.ebsave), row = x.closest('.ebook'), v = k => row.querySelector('[data-ebe="' + k + '"]').value;
     const t = v('t').trim(), p = parseInt(v('p'), 10);
     if (!t) { ebMsg('\u26a0\ufe0f The book needs a title.', true); return; }
-    b.t = t; b.a = v('a').trim(); if (p > 0) b.p = p; b.l = v('l'); b.g = v('g');
+    b.t = t; b.a = v('a').trim(); if (p > 0) b.p = p; b.l = v('l'); b.g = v('g'); b.lang = v('lang');
     ebEditId = null; ebSave(); paintEB(); ebMsg('\u2705 <b>' + gEsc(b.t) + '</b> saved.');
   });
   document.querySelectorAll('#ebList [data-ebup]').forEach(x => x.onclick = () => ebMove(x.dataset.ebup, EB.findIndex(b => b.id === x.dataset.ebup) - 1));
@@ -10881,7 +10897,7 @@ function go(id){
     $('#view').classList.remove('on');
     hideAll('#ebView');
     $('#ebView').classList.add('on');
-    $('#tagline').textContent = 'Every English book on the list \u2014 one at a time.';
+    $('#tagline').textContent = 'English, svenska, \u0440\u0443\u0441\u0441\u043a\u0438\u0439 \u2014 one shelf, one book at a time.';
     document.querySelectorAll('#nav button, #mobbar button')
       .forEach(b => b.setAttribute('aria-current', b.dataset.id === 'enbooks'));
     paintEB();
