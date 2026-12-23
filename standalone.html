@@ -3028,6 +3028,163 @@ html[data-theme="dark"] .sukv{background:rgba(224,57,43,.12)}
 <div class="tip" id="tip"></div>
 
 <script>
+/* ---- Sync between devices (phone ⇄ computer) ----
+   Everything the site keeps in this browser (ticks, words, books, settings) is copied to one
+   secret GitHub gist of Kausar's, and back. Each device remembers what the gist held the last
+   time it synced, so it can tell who changed what: a change made on only one side wins; when
+   both sides changed the same list (the ticks, say), the two are merged. Needs a GitHub token
+   with the "gist" permission, pasted once on each device. */
+(function(){
+  const API = 'https://api.github.com';
+  const DESC = 'Kausar Study Hub sync';
+  const FILE = 'study-hub.json';
+  const SKIP = k => /^sync-/.test(k) || k === '__probe' || k === 'studyhub_theme' || k === 'side-folded';
+  const ls = (() => { try { return window.localStorage; } catch(e){ return null; } })();
+  if (!ls) return;
+  const get = k => ls.getItem(k), set = (k, v) => { try { ls.setItem(k, v); } catch(e){} };
+  const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + h; };
+  const token = () => get('sync-token'), gistId = () => get('sync-gist');
+  const base = () => { try { return JSON.parse(get('sync-base') || '{}'); } catch(e){ return {}; } };
+  const localData = () => { const o = {}; for (let i = 0; i < ls.length; i++){ const k = ls.key(i); if (!SKIP(k)) o[k] = ls.getItem(k); } return o; };
+  let busy = false, needReload = false;
+
+  async function gh(path, opts){
+    const r = await fetch(API + path, Object.assign({ cache:'no-store' }, opts, { headers: Object.assign({
+      'Accept':'application/vnd.github+json', 'Authorization':'Bearer ' + token() }, (opts && opts.headers) || {}) }));
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    return r.status === 204 ? null : r.json();
+  }
+  async function readRemote(){
+    const g = await gh('/gists/' + gistId());
+    const f = g.files && g.files[FILE]; if (!f) return { data:{} };
+    let text = f.content;
+    if (f.truncated){ const r = await fetch(f.raw_url, { cache:'no-store' }); text = await r.text(); }
+    try { return JSON.parse(text || '{}'); } catch(e){ return { data:{} }; }
+  }
+  async function writeRemote(data){
+    const body = JSON.stringify({ files: { [FILE]: { content: JSON.stringify({ v:1, t:Date.now(), data }) } } });
+    await gh('/gists/' + gistId(), { method:'PATCH', body, headers:{ 'Content-Type':'application/json' } });
+  }
+  /* both sides changed one key: lists of ticks and the like are merged, anything else keeps this device's */
+  function merge(localV, remoteV, preferRemote){
+    try {
+      const a = JSON.parse(localV), b = JSON.parse(remoteV);
+      if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b))
+        return JSON.stringify(preferRemote ? Object.assign({}, a, b) : Object.assign({}, b, a));
+    } catch(e){}
+    return preferRemote ? remoteV : localV;
+  }
+  async function syncNow(why){
+    if (busy || !token() || !gistId()) return;
+    busy = true; status('syncing…');
+    try {
+      const B = base(), first = !get('sync-base');
+      const L = localData(), R = (await readRemote()).data || {};
+      const out = {}, changedHere = [];
+      new Set(Object.keys(L).concat(Object.keys(R)).concat(Object.keys(B))).forEach(k => {
+        const l = L[k], r = R[k], hb = B[k];
+        const lc = (l === undefined ? undefined : hash(l)) !== hb, rc = (r === undefined ? undefined : hash(r)) !== hb;
+        let v;
+        if (!rc) v = l;                       /* only this device changed it (or nobody) */
+        else if (!lc) v = r;                  /* only the other device changed it */
+        else if (l === undefined) v = r; else if (r === undefined) v = l;
+        else v = l === r ? l : merge(l, r, first);
+        if (v === undefined) return;
+        out[k] = v;
+        if (v !== l){ set(k, v); changedHere.push(k); }
+      });
+      const remoteNeeds = Object.keys(out).some(k => out[k] !== R[k]) || Object.keys(R).some(k => out[k] === undefined);
+      if (remoteNeeds) await writeRemote(out);
+      const nb = {}; Object.keys(out).forEach(k => nb[k] = hash(out[k]));
+      set('sync-base', JSON.stringify(nb)); set('sync-last', String(Date.now()));
+      status('synced');
+      if (changedHere.length) reloadSoon();
+    } catch(e){ status('could not sync — ' + e.message, true); }
+    busy = false;
+  }
+  function reloadSoon(){
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (document.visibilityState === 'visible' && !typing){ toast('🔄 Updated from your other device'); setTimeout(() => location.reload(), 600); }
+    else needReload = true;
+  }
+  async function connect(tok){
+    set('sync-token', tok.trim());
+    status('connecting…');
+    try {
+      const list = await gh('/gists?per_page=100');
+      const g = list.find(x => x.description === DESC);
+      if (g){ set('sync-gist', g.id); ls.removeItem('sync-base'); }
+      else {
+        const body = JSON.stringify({ description: DESC, public: false,
+          files: { [FILE]: { content: JSON.stringify({ v:1, t:Date.now(), data: localData() }) } } });
+        const made = await gh('/gists', { method:'POST', body, headers:{ 'Content-Type':'application/json' } });
+        set('sync-gist', made.id);
+        const nb = {}, L = localData(); Object.keys(L).forEach(k => nb[k] = hash(L[k]));
+        set('sync-base', JSON.stringify(nb));
+      }
+      await syncNow('connect'); paintPanel();
+    } catch(e){ ls.removeItem('sync-token'); status('the token did not work — ' + e.message, true); paintPanel(); }
+  }
+  function disconnect(){ ['sync-token','sync-gist','sync-base','sync-last'].forEach(k => ls.removeItem(k)); paintPanel(); paintPill(); }
+
+  /* ---- the little button by the date, and its panel ---- */
+  let lastMsg = '', lastErr = false;
+  function status(m, err){ lastMsg = m; lastErr = !!err; paintPill(); const s = document.getElementById('syncState'); if (s) s.textContent = m; }
+  function ago(){ const t = +get('sync-last') || 0; if (!t) return 'never'; const s = Math.round((Date.now() - t) / 1000);
+    return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : new Date(t).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }); }
+  function paintPill(){
+    const p = document.getElementById('syncPill'); if (!p) return;
+    p.textContent = !token() ? '🔄 Sync' : lastErr ? '⚠️ Sync' : '🔄 ' + (lastMsg === 'syncing…' ? '…' : ago());
+    p.title = token() ? 'phone ⇄ computer · ' + (lastMsg || 'connected') : 'keep the phone and the computer the same';
+  }
+  function paintPanel(){
+    const box = document.getElementById('syncPanel'); if (!box) return;
+    box.innerHTML = token()
+      ? '<b>🔄 Phone ⇄ computer</b><p>Connected. Changes go across about every 20 seconds, and when you come back to the page.</p>' +
+        '<p class="ss" id="syncState">' + (lastMsg || 'last sync: ' + ago()) + '</p>' +
+        '<div class="sb"><button id="syncGo">Sync now</button><button id="syncOff">Disconnect this device</button></div>'
+      : '<b>🔄 Phone ⇄ computer</b>' +
+        '<p>Do this once on <b>each</b> device — first on the one with the newest ticks (your computer).</p>' +
+        '<ol><li>Open <a href="https://github.com/settings/tokens/new?scopes=gist&description=Study%20Hub%20sync" target="_blank" rel="noopener">this GitHub page</a>, set <i>Expiration</i> to <i>No expiration</i>, keep only <b>gist</b> ticked, press <b>Generate token</b>.</li>' +
+        '<li>Copy the token (it starts with <code>ghp_</code>) and paste it here.</li></ol>' +
+        '<input id="syncTok" type="password" placeholder="ghp_…" autocomplete="off">' +
+        '<p class="ss" id="syncState">' + (lastMsg || '') + '</p>' +
+        '<div class="sb"><button id="syncCon">Connect</button></div>';
+    const q = id => document.getElementById(id);
+    if (q('syncGo')) q('syncGo').onclick = () => syncNow('button');
+    if (q('syncOff')) q('syncOff').onclick = disconnect;
+    if (q('syncCon')) q('syncCon').onclick = () => { const v = q('syncTok').value; if (v.trim()) connect(v); };
+  }
+  function toast(m){ const t = document.createElement('div'); t.className = 'synctoast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2500); }
+  function mount(){
+    const dp = document.getElementById('datepill'); if (!dp || document.getElementById('syncPill')) return;
+    const p = document.createElement('button'); p.id = 'syncPill'; p.className = 'pill syncpill'; p.type = 'button';
+    dp.parentNode.insertBefore(p, dp);
+    const panel = document.createElement('div'); panel.id = 'syncPanel'; panel.className = 'syncpanel'; panel.hidden = true;
+    dp.parentNode.appendChild(panel);
+    p.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) paintPanel(); };
+    paintPill();
+  }
+  const css = document.createElement('style');
+  css.textContent = '.syncpill{cursor:pointer;margin-right:8px;font:inherit;color:var(--ink)}' +
+    '.top{position:relative}.syncpanel{position:absolute;right:0;top:56px;z-index:90;width:min(380px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.18);font-size:13.5px;line-height:1.5;color:var(--ink)}' +
+    '.syncpanel p{margin:8px 0;color:var(--mut)}.syncpanel ol{margin:8px 0;padding-left:18px;color:var(--mut)}.syncpanel input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:var(--bg);color:var(--ink)}' +
+    '.syncpanel .sb{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.syncpanel button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}' +
+    '.syncpanel .ss{font-weight:700}.synctoast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#22303A;color:#fff;padding:10px 16px;border-radius:12px;z-index:999;font-weight:700}';
+  document.head.appendChild(css);
+  const start = () => {
+    mount();
+    if (token() && gistId()){ syncNow('load'); setInterval(() => { if (document.visibilityState === 'visible') syncNow('timer'); paintPill(); }, 20000); }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible'){ if (needReload){ needReload = false; location.reload(); return; } syncNow('back'); }
+    else syncNow('leave');
+  });
+  window.studySync = { syncNow, connect, disconnect };
+})();
+</script>
+<script>
 "use strict";
 const COURSES = [
 
